@@ -88,12 +88,13 @@ def get_access_token(
 
 
 def run_oauth_flow(client_id: str, client_secret: str, token_file: str) -> dict:
-    auth_url = (
-        f"{CC_AUTH_URL}?client_id={client_id}"
-        f"&redirect_uri={urllib.parse.quote(CC_REDIRECT_URI, safe='')}"
-        f"&response_type=code"
-        f"&scope=campaign_data+contact_data+offline_access"
-    )
+    params = {
+        "client_id": client_id,
+        "redirect_uri": CC_REDIRECT_URI,
+        "response_type": "code",
+        "scope": "campaign_data+contact_data+offline_access",
+    }
+    auth_url = f"{CC_AUTH_URL}?{urllib.parse.urlencode(params)}"
     print("Opening browser for authorization...")
     webbrowser.open(auth_url)
 

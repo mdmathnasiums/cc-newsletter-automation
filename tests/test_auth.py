@@ -3,7 +3,7 @@ import time
 import pytest
 from unittest.mock import patch, MagicMock
 
-from auth import load_tokens, save_tokens, is_token_valid, refresh_access_token
+from auth import load_tokens, save_tokens, is_token_valid, refresh_access_token, get_access_token
 
 
 def test_load_tokens_returns_none_when_file_missing():
@@ -80,9 +80,6 @@ def test_refresh_access_token_raises_on_failure(tmp_path):
     with patch("auth.requests.post", return_value=mock_response):
         with pytest.raises(RuntimeError, match="Token refresh failed"):
             refresh_access_token(old_tokens, "client_id", "client_secret", token_file)
-
-
-from auth import get_access_token
 
 
 def test_get_access_token_returns_token_when_valid(tmp_path):
