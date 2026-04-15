@@ -88,11 +88,14 @@ def get_access_token(
 
 
 def run_oauth_flow(client_id: str, client_secret: str, token_file: str) -> dict:
+    import secrets
+    state = secrets.token_urlsafe(16)
     params = {
         "client_id": client_id,
         "redirect_uri": CC_REDIRECT_URI,
         "response_type": "code",
-        "scope": "campaign_data+contact_data+offline_access",
+        "scope": "campaign_data contact_data offline_access",
+        "state": state,
     }
     auth_url = f"{CC_AUTH_URL}?{urllib.parse.urlencode(params)}"
     print("Opening browser for authorization...")
