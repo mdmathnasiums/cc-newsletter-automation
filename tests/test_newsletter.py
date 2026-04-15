@@ -143,3 +143,41 @@ def test_replace_social_buttons_warns_when_not_found(capsys):
     captured = capsys.readouterr()
     assert "social" in captured.out.lower()
     assert result == html
+
+
+from newsletter import replace_signature
+
+SAMPLE_SIGNATURE_HTML = """
+<html><body>
+<p style="font-family:Arial; text-align:center;">[Center Director Name]</p>
+<p style="font-family:Arial; text-align:center;">Center Director</p>
+</body></html>
+"""
+
+SAMPLE_SIGNATURE_HTML_2 = """
+<html><body>
+<p style="font-family:Arial; text-align:center;">Franchise Owner</p>
+</body></html>
+"""
+
+
+def test_replace_signature_replaces_placeholder():
+    result = replace_signature(SAMPLE_SIGNATURE_HTML)
+    assert "Elizabeth Anacleto" in result
+    assert "Samba Taha" in result
+    assert "Matt Diamond" in result
+    assert "[Center Director Name]" not in result
+
+
+def test_replace_signature_replaces_franchise_owner_placeholder():
+    result = replace_signature(SAMPLE_SIGNATURE_HTML_2)
+    assert "Matt Diamond" in result
+    assert "Elizabeth Anacleto" in result
+
+
+def test_replace_signature_warns_when_not_found(capsys):
+    html = "<html><body><p>No signature placeholder here</p></body></html>"
+    result = replace_signature(html)
+    captured = capsys.readouterr()
+    assert "signature" in captured.out.lower()
+    assert result == html

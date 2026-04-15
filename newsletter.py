@@ -3,7 +3,7 @@ import requests
 from datetime import datetime
 from bs4 import BeautifulSoup
 
-from config import DRAFT_NAME_PATTERN, CC_API_BASE, CENTER_INFO, TEANECK_PHONE_ANCHOR, GENERIC_FB_DOMAIN
+from config import DRAFT_NAME_PATTERN, CC_API_BASE, CENTER_INFO, TEANECK_PHONE_ANCHOR, GENERIC_FB_DOMAIN, SIGNATURE_PLACEHOLDERS
 
 
 def get_draft_campaigns(access_token: str) -> list[dict]:
@@ -169,4 +169,32 @@ def replace_social_buttons(html: str) -> str:
 
     new_block = BeautifulSoup(_build_social_block(fb_src, ig_src), "lxml").find("table")
     target.replace_with(new_block)
+    return str(soup)
+
+
+_SIGNATURE_HTML = (
+    '<p style="font-family:Arial,sans-serif; font-size:14px; '
+    'text-align:center; line-height:1.6;">'
+    "Elizabeth Anacleto, Center Director Teaneck<br>"
+    "Samba Taha, Center Director Englewood<br>"
+    "Matt Diamond, Franchise Owner"
+    "</p>"
+)
+
+
+def replace_signature(html: str) -> str:
+    soup = BeautifulSoup(html, "lxml")
+    target = None
+    for placeholder in SIGNATURE_PLACEHOLDERS:
+        node = soup.find(string=lambda text, p=placeholder: text and p in text)
+        if node is not None:
+            target = node.parent
+            break
+
+    if target is None:
+        print("Warning: signature placeholder not found. Skipping replacement.")
+        return html
+
+    new_sig = BeautifulSoup(_SIGNATURE_HTML, "lxml").find("p")
+    target.replace_with(new_sig)
     return str(soup)
