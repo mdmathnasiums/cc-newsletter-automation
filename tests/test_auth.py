@@ -80,3 +80,41 @@ def test_refresh_access_token_raises_on_failure(tmp_path):
     with patch("auth.requests.post", return_value=mock_response):
         with pytest.raises(RuntimeError, match="Token refresh failed"):
             refresh_access_token(old_tokens, "client_id", "client_secret", token_file)
+
+
+from auth import get_access_token
+
+
+def test_get_access_token_returns_token_when_valid(tmp_path):
+    token_file = str(tmp_path / "tokens.json")
+    tokens = {
+        "access_token": "valid_token",
+        "refresh_token": "refresh_token",
+        "expires_at": time.time() + 3600,
+    }
+    save_tokens(tokens, token_file)
+    result = get_access_token("client_id", "client_secret", token_file)
+    assert result == "valid_token"
+
+
+def test_get_access_token_refreshes_when_expired(tmp_path):
+    token_file = str(tmp_path / "tokens.json")
+    tokens = {
+        "access_token": "old_token",
+        "refresh_token": "old_refresh",
+        "expires_at": time.time() - 60,
+    }
+    save_tokens(tokens, token_file)
+
+    mock_response = MagicMock()
+    mock_response.status_code = 200
+    mock_response.json.return_value = {
+        "access_token": "refreshed_token",
+        "refresh_token": "new_refresh",
+        "expires_in": 7200,
+    }
+
+    with patch("auth.requests.post", return_value=mock_response):
+        result = get_access_token("client_id", "client_secret", token_file)
+
+    assert result == "refreshed_token"

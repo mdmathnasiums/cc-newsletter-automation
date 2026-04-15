@@ -5,7 +5,11 @@ import tempfile
 import time
 import requests
 
-from config import CC_TOKEN_URL
+import urllib.parse
+import webbrowser
+from http.server import HTTPServer, BaseHTTPRequestHandler
+
+from config import CC_TOKEN_URL, CC_AUTH_URL, CC_REDIRECT_URI, CC_TOKEN_FILE
 
 
 def load_tokens(token_file: str) -> dict | None:
@@ -66,3 +70,74 @@ def refresh_access_token(
     }
     save_tokens(new_tokens, token_file)
     return new_tokens
+
+
+def get_access_token(
+    client_id: str, client_secret: str, token_file: str = CC_TOKEN_FILE
+) -> str:
+    tokens = load_tokens(token_file)
+    if is_token_valid(tokens):
+        return tokens["access_token"]
+    if tokens is not None:
+        print("Access token expired. Refreshing...")
+        tokens = refresh_access_token(tokens, client_id, client_secret, token_file)
+        return tokens["access_token"]
+    print("No token file found. Starting one-time OAuth flow...")
+    tokens = run_oauth_flow(client_id, client_secret, token_file)
+    return tokens["access_token"]
+
+
+def run_oauth_flow(client_id: str, client_secret: str, token_file: str) -> dict:
+    auth_url = (
+        f"{CC_AUTH_URL}?client_id={client_id}"
+        f"&redirect_uri={urllib.parse.quote(CC_REDIRECT_URI, safe='')}"
+        f"&response_type=code"
+        f"&scope=campaign_data+contact_data+offline_access"
+    )
+    print("Opening browser for authorization...")
+    webbrowser.open(auth_url)
+
+    code_holder = {}
+
+    class CallbackHandler(BaseHTTPRequestHandler):
+        def do_GET(self):
+            parsed = urllib.parse.urlparse(self.path)
+            params = urllib.parse.parse_qs(parsed.query)
+            if "code" in params:
+                code_holder["code"] = params["code"][0]
+            self.send_response(200)
+            self.end_headers()
+            self.wfile.write(b"Authorization complete. You can close this tab.")
+
+        def log_message(self, format, *args):
+            pass  # suppress server logs
+
+    server = HTTPServer(("localhost", 8080), CallbackHandler)
+    print("Waiting for authorization callback on http://localhost:8080/callback ...")
+    server.handle_request()
+
+    if "code" not in code_holder:
+        raise RuntimeError("No authorization code received.")
+
+    response = requests.post(
+        CC_TOKEN_URL,
+        data={
+            "grant_type": "authorization_code",
+            "code": code_holder["code"],
+            "redirect_uri": CC_REDIRECT_URI,
+        },
+        auth=(client_id, client_secret),
+    )
+    if response.status_code != 200:
+        raise RuntimeError(
+            f"Token exchange failed: {response.status_code} {response.text}"
+        )
+    data = response.json()
+    tokens = {
+        "access_token": data["access_token"],
+        "refresh_token": data["refresh_token"],
+        "expires_at": time.time() + data["expires_in"],
+    }
+    save_tokens(tokens, token_file)
+    print(f"Tokens saved to {os.path.expanduser(token_file)}")
+    return tokens
