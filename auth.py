@@ -115,10 +115,8 @@ def run_oauth_flow(client_id: str, client_secret: str, token_file: str) -> dict:
 
     server = HTTPServer(("localhost", 8080), CallbackHandler)
     print("Waiting for authorization callback on http://localhost:8080/callback ...")
-    server.handle_request()
-
-    if "code" not in code_holder:
-        raise RuntimeError("No authorization code received.")
+    while "code" not in code_holder:
+        server.handle_request()
 
     response = requests.post(
         CC_TOKEN_URL,
