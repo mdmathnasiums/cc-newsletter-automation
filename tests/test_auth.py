@@ -61,7 +61,7 @@ def test_refresh_access_token_updates_tokens(tmp_path):
         "expires_in": 7200,
     }
 
-    with patch("requests.post", return_value=mock_response):
+    with patch("auth.requests.post", return_value=mock_response):
         new_tokens = refresh_access_token(old_tokens, "client_id", "client_secret", token_file)
 
     assert new_tokens["access_token"] == "new_access"
@@ -77,6 +77,6 @@ def test_refresh_access_token_raises_on_failure(tmp_path):
     mock_response.status_code = 401
     mock_response.text = "Unauthorized"
 
-    with patch("requests.post", return_value=mock_response):
+    with patch("auth.requests.post", return_value=mock_response):
         with pytest.raises(RuntimeError, match="Token refresh failed"):
             refresh_access_token(old_tokens, "client_id", "client_secret", token_file)
