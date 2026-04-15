@@ -3,7 +3,7 @@ import requests
 from datetime import datetime
 from bs4 import BeautifulSoup
 
-from config import DRAFT_NAME_PATTERN, CC_API_BASE
+from config import DRAFT_NAME_PATTERN, CC_API_BASE, CENTER_INFO, TEANECK_PHONE_ANCHOR
 
 
 def get_draft_campaigns(access_token: str) -> list[dict]:
@@ -62,3 +62,45 @@ def update_campaign_html(
             f"Failed to update activity {campaign_activity_id}: "
             f"{response.status_code} {response.text}"
         )
+
+
+_CONTACT_BLOCK_HTML = """<table width="100%" cellpadding="10" cellspacing="0" border="0">
+  <tr>
+    <td width="50%" bgcolor="#C0392B" align="center" style="color:white; font-family:Arial,sans-serif; font-weight:bold; padding:12px;">
+      <strong>Teaneck</strong><br>
+      Call: 201-862-1600<br>
+      Text: 551-360-4340<br>
+      Email: <a href="mailto:teaneck@mathnasium.com" style="color:white;">teaneck@mathnasium.com</a>
+    </td>
+    <td width="50%" bgcolor="#C0392B" align="center" style="color:white; font-family:Arial,sans-serif; font-weight:bold; padding:12px;">
+      <strong>Englewood</strong><br>
+      Call: 201-431-5510<br>
+      Text: 551-367-0045<br>
+      Email: <a href="mailto:englewood@mathnasium.com" style="color:white;">englewood@mathnasium.com</a>
+    </td>
+  </tr>
+</table>"""
+
+
+def replace_contact_block(html: str) -> str:
+    soup = BeautifulSoup(html, "lxml")
+    anchor = soup.find(string=lambda text: text and TEANECK_PHONE_ANCHOR in text)
+    if anchor is None:
+        print(
+            "Warning: contact block not found (anchor phone number missing). "
+            "Skipping replacement."
+        )
+        return html
+
+    # Walk up to find the enclosing table
+    node = anchor
+    for _ in range(8):
+        if node.parent is None:
+            break
+        node = node.parent
+        if node.name == "table":
+            break
+
+    new_block = BeautifulSoup(_CONTACT_BLOCK_HTML, "lxml").find("table")
+    node.replace_with(new_block)
+    return str(soup)

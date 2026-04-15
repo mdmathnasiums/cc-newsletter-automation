@@ -57,3 +57,47 @@ def test_find_current_month_drafts_returns_empty_when_no_match(capsys):
         result = find_current_month_drafts(campaigns)
 
     assert result == []
+
+
+from newsletter import replace_contact_block
+
+SAMPLE_CONTACT_HTML = """
+<html><body>
+<table>
+  <tr>
+    <td bgcolor="#C0392B">
+      <strong>Teaneck</strong><br>
+      Call: 201-862-1600<br>
+      Text: 999-000-0000<br>
+      Email: old@mathnasium.com
+    </td>
+    <td bgcolor="#C0392B">
+      <strong>Generic Location</strong><br>
+      Call: 555-555-5555
+    </td>
+  </tr>
+</table>
+</body></html>
+"""
+
+
+def test_replace_contact_block_replaces_when_anchor_found():
+    result = replace_contact_block(SAMPLE_CONTACT_HTML)
+    assert "201-862-1600" in result
+    assert "201-431-5510" in result
+    assert "551-360-4340" in result
+    assert "551-367-0045" in result
+    assert "teaneck@mathnasium.com" in result
+    assert "englewood@mathnasium.com" in result
+    assert "mailto:teaneck@mathnasium.com" in result
+    assert "mailto:englewood@mathnasium.com" in result
+    assert "999-000-0000" not in result
+    assert "Generic Location" not in result
+
+
+def test_replace_contact_block_warns_when_anchor_not_found(capsys):
+    html = "<html><body><p>No contact info here</p></body></html>"
+    result = replace_contact_block(html)
+    captured = capsys.readouterr()
+    assert "contact block" in captured.out.lower()
+    assert result == html
