@@ -101,3 +101,45 @@ def test_replace_contact_block_warns_when_anchor_not_found(capsys):
     captured = capsys.readouterr()
     assert "contact block" in captured.out.lower()
     assert result == html
+
+
+from newsletter import replace_social_buttons
+
+SAMPLE_SOCIAL_HTML = """
+<html><body>
+<table>
+  <tr>
+    <td>
+      <a href="https://www.facebook.com/mathnasium" target="_blank">
+        <img src="https://mlsend.com/images/fb_icon.png" width="30" height="30" alt="Facebook">
+      </a>
+      <a href="https://www.instagram.com/mathnasium" target="_blank">
+        <img src="https://mlsend.com/images/ig_icon.png" width="30" height="30" alt="Instagram">
+      </a>
+    </td>
+  </tr>
+</table>
+</body></html>
+"""
+
+
+def test_replace_social_buttons_adds_teaneck_and_englewood():
+    result = replace_social_buttons(SAMPLE_SOCIAL_HTML)
+    assert "MathnasiumofTeaneck" in result
+    assert "mathnasiumofteaneck" in result
+    assert "mathnasiumofenglewood" in result
+    assert "Teaneck" in result
+    assert "Englewood" in result
+    # Original icon src URLs preserved
+    assert "mlsend.com/images/fb_icon.png" in result
+    assert "mlsend.com/images/ig_icon.png" in result
+    # Generic corporate links removed
+    assert 'href="https://www.facebook.com/mathnasium"' not in result
+
+
+def test_replace_social_buttons_warns_when_not_found(capsys):
+    html = "<html><body><p>No social icons here</p></body></html>"
+    result = replace_social_buttons(html)
+    captured = capsys.readouterr()
+    assert "social" in captured.out.lower()
+    assert result == html

@@ -3,7 +3,7 @@ import requests
 from datetime import datetime
 from bs4 import BeautifulSoup
 
-from config import DRAFT_NAME_PATTERN, CC_API_BASE, CENTER_INFO, TEANECK_PHONE_ANCHOR
+from config import DRAFT_NAME_PATTERN, CC_API_BASE, CENTER_INFO, TEANECK_PHONE_ANCHOR, GENERIC_FB_DOMAIN
 
 
 def get_draft_campaigns(access_token: str) -> list[dict]:
@@ -103,4 +103,70 @@ def replace_contact_block(html: str) -> str:
 
     new_block = BeautifulSoup(_CONTACT_BLOCK_HTML, "lxml").find("table")
     node.replace_with(new_block)
+    return str(soup)
+
+
+def _build_social_block(fb_src: str, ig_src: str) -> str:
+    t = CENTER_INFO["teaneck"]
+    e = CENTER_INFO["englewood"]
+    return (
+        f'<table width="100%" cellpadding="10" cellspacing="0" border="0">'
+        f"<tr>"
+        f'<td width="50%" align="center" style="font-family:Arial,sans-serif;">'
+        f"<strong>Teaneck</strong><br><br>"
+        f'<a href="{t["facebook"]}" target="_blank">'
+        f'<img src="{fb_src}" width="30" height="30" alt="Facebook" style="margin-right:8px;">'
+        f"</a>"
+        f'<a href="{t["instagram"]}" target="_blank">'
+        f'<img src="{ig_src}" width="30" height="30" alt="Instagram">'
+        f"</a>"
+        f"</td>"
+        f'<td width="50%" align="center" style="font-family:Arial,sans-serif;">'
+        f"<strong>Englewood</strong><br><br>"
+        f'<a href="{e["facebook"]}" target="_blank">'
+        f'<img src="{fb_src}" width="30" height="30" alt="Facebook" style="margin-right:8px;">'
+        f"</a>"
+        f'<a href="{e["instagram"]}" target="_blank">'
+        f'<img src="{ig_src}" width="30" height="30" alt="Instagram">'
+        f"</a>"
+        f"</td>"
+        f"</tr></table>"
+    )
+
+
+def replace_social_buttons(html: str) -> str:
+    soup = BeautifulSoup(html, "lxml")
+    anchor = soup.find("a", href=lambda h: h and GENERIC_FB_DOMAIN in h)
+    if anchor is None:
+        print(
+            "Warning: social media buttons not found (generic FB link missing). "
+            "Skipping replacement."
+        )
+        return html
+
+    # Collect fb and ig icon srcs from sibling <a> tags in the same parent
+    fb_src = ""
+    ig_src = ""
+    parent = anchor.parent
+    for a_tag in parent.find_all("a", href=True):
+        img = a_tag.find("img")
+        if img and img.get("src"):
+            alt = img.get("alt", "").lower()
+            href = a_tag["href"].lower()
+            if "facebook" in href or "facebook" in alt or "fb" in alt:
+                fb_src = img["src"]
+            elif "instagram" in href or "instagram" in alt or "ig" in alt:
+                ig_src = img["src"]
+
+    # Walk up to the enclosing table
+    target = anchor
+    for _ in range(6):
+        if target.parent is None:
+            break
+        if target.name == "table":
+            break
+        target = target.parent
+
+    new_block = BeautifulSoup(_build_social_block(fb_src, ig_src), "lxml").find("table")
+    target.replace_with(new_block)
     return str(soup)
