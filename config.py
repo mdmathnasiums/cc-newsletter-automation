@@ -1,6 +1,3 @@
-DRAFT_NAME_PATTERN = r"^\d{4} \w+ Newsletter (Current|Leads|Inactives)$"
-
-DRAFT_TYPES = ["Current", "Leads", "Inactives"]
 
 CENTER_INFO = {
     "teaneck": {

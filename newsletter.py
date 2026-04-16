@@ -1,9 +1,9 @@
-import re
 import requests
 from datetime import datetime
+from dateutil.relativedelta import relativedelta
 from bs4 import BeautifulSoup
 
-from config import DRAFT_NAME_PATTERN, CC_API_BASE, CENTER_INFO, TEANECK_PHONE_ANCHOR, GENERIC_FB_DOMAIN, SIGNATURE_PLACEHOLDERS
+from config import CC_API_BASE, CENTER_INFO, TEANECK_PHONE_ANCHOR, GENERIC_FB_DOMAIN, SIGNATURE_PLACEHOLDERS
 
 
 def get_draft_campaigns(access_token: str) -> list[dict]:
@@ -19,14 +19,11 @@ def get_draft_campaigns(access_token: str) -> list[dict]:
 
 
 def find_current_month_drafts(campaigns: list[dict]) -> list[dict]:
-    year = datetime.now().strftime("%Y")
-    month = datetime.now().strftime("%B")
+    next_month = datetime.now() + relativedelta(months=1)
+    year = next_month.strftime("%Y")
+    month = next_month.strftime("%B")
     prefix = f"{year} {month} Newsletter"
-    pattern = re.compile(DRAFT_NAME_PATTERN)
-    matches = [
-        c for c in campaigns
-        if c["name"].startswith(prefix) and pattern.match(c["name"])
-    ]
+    matches = [c for c in campaigns if c["name"].startswith(prefix)]
     if len(matches) < 3:
         found_names = [c["name"] for c in matches]
         print(
@@ -35,31 +32,75 @@ def find_current_month_drafts(campaigns: list[dict]) -> list[dict]:
     return matches
 
 
-def get_campaign_html(campaign_activity_id: str, access_token: str) -> str:
-    url = f"{CC_API_BASE}/emails/activities/{campaign_activity_id}"
+def get_campaign_activity_id(campaign_id: str, access_token: str) -> str:
+    url = f"{CC_API_BASE}/emails/{campaign_id}"
     headers = {"Authorization": f"Bearer {access_token}"}
     response = requests.get(url, headers=headers)
+    if response.status_code != 200:
+        raise RuntimeError(
+            f"Failed to fetch campaign {campaign_id}: {response.status_code} {response.text}"
+        )
+    activities = response.json().get("campaign_activities", [])
+    if not activities:
+        raise RuntimeError(f"No campaign activities found for campaign {campaign_id}")
+    return activities[0]["campaign_activity_id"]
+
+
+def get_campaign_activity(campaign_activity_id: str, access_token: str) -> dict:
+    url = f"{CC_API_BASE}/emails/activities/{campaign_activity_id}"
+    headers = {"Authorization": f"Bearer {access_token}"}
+    response = requests.get(url, headers=headers, params={"include": "html_content"})
     if response.status_code != 200:
         raise RuntimeError(
             f"Failed to fetch activity {campaign_activity_id}: "
             f"{response.status_code} {response.text}"
         )
-    return response.json().get("html_content", "")
+    return response.json()
 
 
-def update_campaign_html(
-    campaign_activity_id: str, html_content: str, access_token: str
-) -> None:
-    url = f"{CC_API_BASE}/emails/activities/{campaign_activity_id}"
+def get_campaign_html(campaign_activity_id: str, access_token: str) -> str:
+    return get_campaign_activity(campaign_activity_id, access_token).get("html_content", "")
+
+
+def create_custom_html_campaign(
+    name: str, html_content: str, activity_data: dict, access_token: str
+) -> tuple[str, str]:
+    """Create a new format_type 5 (custom HTML) campaign.
+    Returns (campaign_id, final_name). Falls back to '<name> (Updated)' on name conflict."""
+    url = f"{CC_API_BASE}/emails"
     headers = {
         "Authorization": f"Bearer {access_token}",
         "Content-Type": "application/json",
     }
-    payload = {"format_type": 5, "html_content": html_content}
-    response = requests.put(url, headers=headers, json=payload)
+    activity = {
+        "format_type": 5,
+        "from_name": activity_data.get("from_name", ""),
+        "from_email": activity_data.get("from_email", ""),
+        "reply_to_email": activity_data.get("reply_to_email", ""),
+        "subject": activity_data.get("subject", ""),
+        "preheader": activity_data.get("preheader", ""),
+        "html_content": html_content,
+    }
+    for candidate in [name, f"{name} (Updated)"]:
+        payload = {"name": candidate, "email_campaign_activities": [activity]}
+        response = requests.post(url, headers=headers, json=payload)
+        if response.status_code in (200, 201):
+            return response.json()["campaign_id"], candidate
+        if response.status_code != 409:
+            raise RuntimeError(
+                f"Failed to create campaign '{candidate}': "
+                f"{response.status_code} {response.text}"
+            )
+    raise RuntimeError(f"Could not create campaign — both '{name}' and '{name} (Updated)' are taken.")
+
+
+def delete_campaign(campaign_id: str, access_token: str) -> None:
+    url = f"{CC_API_BASE}/emails/{campaign_id}"
+    headers = {"Authorization": f"Bearer {access_token}"}
+    response = requests.delete(url, headers=headers)
     if response.status_code not in (200, 204):
         raise RuntimeError(
-            f"Failed to update activity {campaign_activity_id}: "
+            f"Failed to delete campaign {campaign_id}: "
             f"{response.status_code} {response.text}"
         )
 
@@ -84,15 +125,21 @@ _CONTACT_BLOCK_HTML = """<table width="100%" cellpadding="10" cellspacing="0" bo
 
 def replace_contact_block(html: str) -> str:
     soup = BeautifulSoup(html, "lxml")
-    anchor = soup.find(string=lambda text: text and TEANECK_PHONE_ANCHOR in text)
+
+    # Anchor: the "Contact Us" button linking to mathnasium.com
+    anchor = soup.find("a", string=lambda t: t and "Contact Us" in t)
+    if anchor is None:
+        # Fallback: legacy templates with phone number
+        anchor = soup.find(string=lambda text: text and TEANECK_PHONE_ANCHOR in text)
+
     if anchor is None:
         print(
-            "Warning: contact block not found (anchor phone number missing). "
+            "Warning: contact block not found (no 'Contact Us' button or phone number). "
             "Skipping replacement."
         )
         return html
 
-    # Walk up to find the enclosing table
+    # Walk up to find the enclosing table (the button's outer table)
     node = anchor
     for _ in range(8):
         if node.parent is None:
@@ -195,6 +242,16 @@ def replace_signature(html: str) -> str:
         print("Warning: signature placeholder not found. Skipping replacement.")
         return html
 
+    # Remove any sibling <p> tags in the same parent that contain leftover
+    # placeholder lines (e.g. "Center Director" after "[Center Director Name]")
+    parent_td = target.parent
     new_sig = BeautifulSoup(_SIGNATURE_HTML, "lxml").find("p")
     target.replace_with(new_sig)
+
+    if parent_td:
+        for sibling_p in parent_td.find_all("p"):
+            text = sibling_p.get_text(strip=True)
+            if text in ("Center Director", "Franchise Owner", "Mathnasium Instructor"):
+                sibling_p.decompose()
+
     return str(soup)
